@@ -47,10 +47,6 @@ export const constantRoutes: RouteRecordRaw[] = [
     }
   },
   {
-    path: "/ai-chat",
-    component: () => import("@/pages/ai-chat/index.vue")
-  },
-  {
     path: "/",
     component: Layouts,
     redirect: "/dashboard",
@@ -63,6 +59,21 @@ export const constantRoutes: RouteRecordRaw[] = [
           title: "首页",
           svgIcon: "dashboard",
           affix: true
+        }
+      }
+    ]
+  },
+  {
+    path: "/ai-chat",
+    component: Layouts,
+    children: [
+      {
+        path: "",
+        component: () => import("@/pages/ai-chat/index.vue"),
+        name: "AIChat",
+        meta: {
+          title: "学习助手",
+          elIcon: "ChatDotRound"
         }
       }
     ]

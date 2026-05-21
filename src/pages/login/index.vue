@@ -147,7 +147,7 @@ createCode()
             </el-input>
           </el-form-item>
           <el-button :loading="loading" type="primary" size="large" @click.prevent="handleLogin">
-            登 录
+            开始学习
           </el-button>
         </el-form>
       </div>

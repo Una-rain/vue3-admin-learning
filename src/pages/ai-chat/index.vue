@@ -1,279 +1,156 @@
 <script lang="ts" setup>
-import type { CreateOrUpdateTableRequestData, TableData } from "@@/apis/tables/type"
-import type { FormRules } from "element-plus"
-import { createTableDataApi, deleteTableDataApi, getTableDataApi, updateTableDataApi } from "@@/apis/tables"
-import { usePagination } from "@@/composables/usePagination"
-import { CirclePlus, Delete, Download, Refresh, RefreshRight, Search } from "@element-plus/icons-vue"
-import { cloneDeep } from "lodash-es"
+import { ElMessage } from "element-plus" // 用来提示加载、错误信息
+import { onUpdated, ref } from "vue"
 
 defineOptions({
   // 命名当前组件
-  name: "ElementPlus"
+  name: "AIChat"
 })
 
-const loading = ref<boolean>(false)
+// 消息列表：一开始就给一句AI欢迎语
+const messages = ref([
+  { role: "ai", content: "你好！我是ai学习助手" }
+])
 
-const { paginationData, handleCurrentChange, handleSizeChange } = usePagination()
+// 新增输入框内容
+const inputText = ref("")
 
-// #region 增
-const DEFAULT_FORM_DATA: CreateOrUpdateTableRequestData = {
-  id: undefined,
-  username: "",
-  password: ""
-}
+const messageListRef = ref<HTMLElement | null>(null) // 新增
 
-const dialogVisible = ref<boolean>(false)
+// 发送消息
+function sendMessage() {
+  // 1.如果空内容，不发送
+  if (!inputText.value.trim()) return
 
-const formRef = useTemplateRef("formRef")
+  // 2.先把用户输入存起来！
+  const userText = inputText.value.trim()
 
-const formData = ref<CreateOrUpdateTableRequestData>(cloneDeep(DEFAULT_FORM_DATA))
-
-const formRules: FormRules<CreateOrUpdateTableRequestData> = {
-  username: [{ required: true, trigger: "blur", message: "请输入用户名" }],
-  password: [{ required: true, trigger: "blur", message: "请输入密码" }]
-}
-
-function handleCreateOrUpdate() {
-  formRef.value?.validate((valid) => {
-    if (!valid) {
-      ElMessage.error("表单校验不通过")
-      return
-    }
-    loading.value = true
-    const api = formData.value.id === undefined ? createTableDataApi : updateTableDataApi
-    api(formData.value).then(() => {
-      ElMessage.success("操作成功")
-      dialogVisible.value = false
-      getTableData()
-    }).finally(() => {
-      loading.value = false
-    })
+  // 3.把用户消息加入列表
+  messages.value.push({
+    role: "user",
+    content: inputText.value
   })
-}
 
-function resetForm() {
-  formRef.value?.clearValidate()
-  formData.value = cloneDeep(DEFAULT_FORM_DATA)
-}
-// #endregion
+  // 4.清空输入框
+  inputText.value = ""
 
-// #region 删
-function handleDelete(row: TableData) {
-  ElMessageBox.confirm(`正在删除用户：${row.username}，确认删除？`, "提示", {
-    confirmButtonText: "确定",
-    cancelButtonText: "取消",
-    type: "warning"
-  }).then(() => {
-    deleteTableDataApi(row.id).then(() => {
-      ElMessage.success("删除成功")
-      getTableData()
-    })
+  // 5.“正在思考”效果
+  messages.value.push({
+    role: "ai",
+    content: "正在思考..."
   })
+
+  // 6.真正AI接口
+  fetch(`https://api.vvhan.com/api/chat?msg=${encodeURIComponent(userText)}`)
+    .then((res) => {
+      if (!res.ok) throw new Error("请求失败")
+      return res.json()
+    })
+    .then((data) => {
+      messages.value.pop()
+      messages.value.push({
+        role: "ai",
+        content: data.data || "暂时无法回答"
+      })
+    })
+    .catch(() => {
+      messages.value.pop()
+      ElMessage.error("AI请求失败，请稍后再试")
+    })
 }
-// #endregion
 
-// #region 改
-function handleUpdate(row: TableData) {
-  dialogVisible.value = true
-  formData.value = cloneDeep(row)
+// 自动滚到底部
+function scrollToBottom() {
+  const el = messageListRef.value
+  if (el) {
+    el.scrollTop = el.scrollHeight
+  }
 }
-// #endregion
 
-// #region 查
-const tableData = ref<TableData[]>([])
-
-const searchFormRef = useTemplateRef("searchFormRef")
-
-const searchData = reactive({
-  username: "",
-  phone: ""
+// 监听页面滚动，自动滚动
+onUpdated(() => {
+  scrollToBottom()
 })
-
-function getTableData() {
-  loading.value = true
-  getTableDataApi({
-    currentPage: paginationData.currentPage,
-    size: paginationData.pageSize,
-    username: searchData.username,
-    phone: searchData.phone
-  }).then(({ data }) => {
-    paginationData.total = data.total
-    tableData.value = data.list
-  }).catch(() => {
-    tableData.value = []
-  }).finally(() => {
-    loading.value = false
-  })
-}
-
-function handleSearch() {
-  paginationData.currentPage === 1 ? getTableData() : (paginationData.currentPage = 1)
-}
-
-function resetSearch() {
-  searchFormRef.value?.resetFields()
-  handleSearch()
-}
-// #endregion
-
-// 监听分页参数的变化
-watch([() => paginationData.currentPage, () => paginationData.pageSize], getTableData, { immediate: true })
 </script>
 
 <template>
-  <div>
-    AI学习助手
-  </div>
-</template>
+  <div class="ai-chat">
+    <!-- 消息列表：一开始就给一句AI欢迎语 -->
+    <div class="message-list" ref="messageListRef">
+      <div
+        v-for="(msg, index) in messages"
+        :key="index"
+        class="msg" :class="msg.role"
+      >
+        {{ msg.content }}
+      </div>
+    </div>
 
-<template>
-  <div class="app-container">
-    <el-alert
-      title="数据来源"
-      type="success"
-      description="由 Apifox 提供在线 Mock，数据不具备真实性，仅供简单的 CRUD 操作演示"
-      show-icon
-    />
-    <el-card v-loading="loading" shadow="never" class="search-wrapper">
-      <el-form ref="searchFormRef" :inline="true" :model="searchData">
-        <el-form-item prop="username" label="用户名">
-          <el-input v-model="searchData.username" placeholder="请输入" />
-        </el-form-item>
-        <el-form-item prop="phone" label="手机号">
-          <el-input v-model="searchData.phone" placeholder="请输入" />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" :icon="Search" @click="handleSearch">
-            查询
-          </el-button>
-          <el-button :icon="Refresh" @click="resetSearch">
-            重置
-          </el-button>
-        </el-form-item>
-      </el-form>
-    </el-card>
-    <el-card v-loading="loading" shadow="never">
-      <div class="toolbar-wrapper">
-        <div>
-          <el-button type="primary" :icon="CirclePlus" @click="dialogVisible = true">
-            新增用户
-          </el-button>
-          <el-button type="danger" :icon="Delete">
-            批量删除
-          </el-button>
-        </div>
-        <div>
-          <el-tooltip content="下载">
-            <el-button type="primary" :icon="Download" circle />
-          </el-tooltip>
-          <el-tooltip content="刷新当前页">
-            <el-button type="primary" :icon="RefreshRight" circle @click="getTableData" />
-          </el-tooltip>
-        </div>
-      </div>
-      <div class="table-wrapper">
-        <el-table :data="tableData">
-          <el-table-column type="selection" width="50" align="center" />
-          <el-table-column prop="username" label="用户名" align="center" />
-          <el-table-column prop="roles" label="角色" align="center">
-            <template #default="scope">
-              <el-tag v-if="scope.row.roles === 'admin'" type="primary" effect="plain" disable-transitions>
-                admin
-              </el-tag>
-              <el-tag v-else type="warning" effect="plain" disable-transitions>
-                {{ scope.row.roles }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="phone" label="手机号" align="center" />
-          <el-table-column prop="email" label="邮箱" align="center" />
-          <el-table-column prop="status" label="状态" align="center">
-            <template #default="scope">
-              <el-tag v-if="scope.row.status" type="success" effect="plain" disable-transitions>
-                启用
-              </el-tag>
-              <el-tag v-else type="danger" effect="plain" disable-transitions>
-                禁用
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="createTime" label="创建时间" align="center" />
-          <el-table-column fixed="right" label="操作" width="150" align="center">
-            <template #default="scope">
-              <el-button type="primary" text bg size="small" @click="handleUpdate(scope.row)">
-                修改
-              </el-button>
-              <el-button type="danger" text bg size="small" @click="handleDelete(scope.row)">
-                删除
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </div>
-      <div class="pager-wrapper">
-        <el-pagination
-          background
-          :layout="paginationData.layout"
-          :page-sizes="paginationData.pageSizes"
-          :total="paginationData.total"
-          :page-size="paginationData.pageSize"
-          :current-page="paginationData.currentPage"
-          @size-change="handleSizeChange"
-          @current-change="handleCurrentChange"
-        />
-      </div>
-    </el-card>
-    <!-- 新增/修改 -->
-    <el-dialog
-      v-model="dialogVisible"
-      :title="formData.id === undefined ? '新增用户' : '修改用户'"
-      width="30%"
-      @closed="resetForm"
-    >
-      <el-form ref="formRef" :model="formData" :rules="formRules" label-width="100px" label-position="left">
-        <el-form-item prop="username" label="用户名">
-          <el-input v-model="formData.username" placeholder="请输入" />
-        </el-form-item>
-        <el-form-item v-if="formData.id === undefined" prop="password" label="密码">
-          <el-input v-model="formData.password" placeholder="请输入" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="dialogVisible = false">
-          取消
-        </el-button>
-        <el-button type="primary" :loading="loading" @click="handleCreateOrUpdate">
-          确认
-        </el-button>
-      </template>
-    </el-dialog>
+    <!-- 输入框区域 -->
+    <div class="input-area">
+      <el-input
+        v-model="inputText"
+        placeholder="说点什么..."
+        @keyup.enter="sendMessage"
+        type="textarea"
+        :rows="1"
+      />
+      <el-button type="primary" @click="sendMessage">
+        发送
+      </el-button>
+    </div>
   </div>
 </template>
 
 <style lang="scss" scoped>
-.el-alert {
-  margin-bottom: 20px;
+.ai-chat {
+  height: calc(100vh - 105px);
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+  background: #f5f7fa;
 }
+.message-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 
-.search-wrapper {
-  margin-bottom: 20px;
-  :deep(.el-card__body) {
-    padding-bottom: 2px;
+  //滚条美化
+  &::-webkit-scrollbar {
+    width: 6px;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: #ddd;
+    border-radius: 3px;
   }
 }
 
-.toolbar-wrapper {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 20px;
+.msg {
+  max-width: 70%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+
+  &.ai {
+    background: white;
+    align-self: flex-start;
+  }
+
+  &.user {
+    background: #0052d9;
+    color: white;
+    align-self: flex-end;
+  }
 }
 
-.table-wrapper {
-  margin-bottom: 20px;
-}
-
-.pager-wrapper {
+.input-area {
   display: flex;
-  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+  align-items: flex-end;
 }
 </style>
